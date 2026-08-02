@@ -1,5 +1,6 @@
 require('dotenv').config();
 const express = require('express');
+
 const cors = require('cors');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
@@ -16,6 +17,7 @@ cloudinary.config({
 });
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(helmet({ crossOriginResourcePolicy: false }));
 app.use(cors({
   origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
