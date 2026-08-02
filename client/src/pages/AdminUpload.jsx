@@ -12,6 +12,9 @@ function AdminUpload() {
   const [newTag, setNewTag] = useState('')
   const [message, setMessage] = useState('')
   const [images, setImages] = useState([])
+  const [editingId, setEditingId] = useState(null)
+  const [editTags, setEditTags] = useState([])
+  const [dragIndex, setDragIndex] = useState(null)
   const navigate = useNavigate()
   const token = localStorage.getItem('admin_token')
 
@@ -99,6 +102,73 @@ function AdminUpload() {
       }
     } catch {
       alert('Silinemedi, sunucuya bağlanılamadı.')
+    }
+  }
+
+  const startEditTags = (img) => {
+    setEditingId(img.id)
+    setEditTags(img.tags)
+  }
+
+  const toggleEditTag = (tag) => {
+    setEditTags(prev =>
+      prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]
+    )
+  }
+
+  const saveEditTags = async (id) => {
+    try {
+      const res = await fetch(`${API_URL}/api/images/${id}/tags`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ tags: editTags })
+      })
+      if (res.ok) {
+        setImages(prev => prev.map(img => img.id === id ? { ...img, tags: editTags } : img))
+        setEditingId(null)
+        loadTags()
+      }
+    } catch {
+      alert('Güncellenemedi.')
+    }
+  }
+
+  const deleteGlobalTag = async (tag) => {
+    if (!confirm(`"${tag}" etiketini tüm görsellerden kaldırmak istediğine emin misin?`)) return
+    try {
+      const res = await fetch(`${API_URL}/api/tags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.ok) {
+        loadTags()
+        loadImages()
+        setSelectedTags(prev => prev.filter(t => t !== tag))
+      }
+    } catch {
+      alert('Silinemedi.')
+    }
+  }
+
+  // --- Sürükle-bırak sıralama ---
+  const handleDragStart = (index) => setDragIndex(index)
+  const handleDragOver = (e) => e.preventDefault()
+  const handleDrop = async (index) => {
+    if (dragIndex === null || dragIndex === index) return
+    const reordered = [...images]
+    const [moved] = reordered.splice(dragIndex, 1)
+    reordered.splice(index, 0, moved)
+    setImages(reordered)
+    setDragIndex(null)
+
+    try {
+      await fetch(`${API_URL}/api/images/reorder`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ ids: reordered.map(img => img.id) })
+      })
+    } catch {
+      // sessizce yut, sıralama görsel olarak değişmiş kalır
     }
   }
 
@@ -198,29 +268,108 @@ function AdminUpload() {
         </button>
       </form>
 
+      {/* Etiket yönetimi */}
       <div className="mt-16 pt-10 border-t border-graphite-2">
-        <h2 className="text-xl font-bold mb-6">Yüklenenler ({images.length})</h2>
+        <h2 className="text-xl font-bold mb-4">Etiketleri Yönet</h2>
+        {existingTags.length === 0 ? (
+          <p className="text-phosphor/40 text-sm">Henüz etiket yok.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {existingTags.map(tag => (
+              <span key={tag} className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-graphite border border-graphite-2 text-sm">
+                {tag}
+                <button
+                  onClick={() => deleteGlobalTag(tag)}
+                  className="text-red-400 hover:text-red-300 text-xs font-bold"
+                  title="Etiketi tamamen sil"
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Yüklenenler + sürükle-sırala + etiket düzenleme */}
+      <div className="mt-16 pt-10 border-t border-graphite-2">
+        <h2 className="text-xl font-bold mb-2">Yüklenenler ({images.length})</h2>
+        <p className="text-xs text-phosphor/40 mb-6">Sıralamayı değiştirmek için görselleri sürükleyip bırak.</p>
         {images.length === 0 ? (
           <p className="text-phosphor/40 text-sm">Henüz görsel yok.</p>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
-            {images.map(img => (
-              <div key={img.id} className="relative group rounded-lg overflow-hidden border border-graphite-2 bg-graphite">
-                <img src={img.image_url} alt={img.title} className="w-full h-32 object-cover" />
+            {images.map((img, index) => (
+              <div
+                key={img.id}
+                draggable
+                onDragStart={() => handleDragStart(index)}
+                onDragOver={handleDragOver}
+                onDrop={() => handleDrop(index)}
+                className="relative group rounded-lg overflow-hidden border border-graphite-2 bg-graphite cursor-grab active:cursor-grabbing"
+              >
+                <img src={img.image_url} alt={img.title} className="w-full h-32 object-cover pointer-events-none" />
                 <div className="p-2">
                   <p className="text-xs truncate text-phosphor/70">{img.title || 'Başlıksız'}</p>
-                  <div className="flex flex-wrap gap-1 mt-1">
-                    {img.tags.map(t => (
-                      <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-phosphor/10 text-phosphor/60">{t}</span>
-                    ))}
-                  </div>
+
+                  {editingId === img.id ? (
+                    <div className="mt-2 space-y-2">
+                      <div className="flex flex-wrap gap-1">
+                        {existingTags.map(tag => (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => toggleEditTag(tag)}
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full border ${
+                              editTags.includes(tag)
+                                ? 'bg-phosphor text-ink border-phosphor'
+                                : 'bg-ink border-graphite-2 text-phosphor/60'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1">
+                        <button
+                          onClick={() => saveEditTags(img.id)}
+                          className="flex-1 text-[10px] bg-phosphor text-ink rounded py-1 font-medium"
+                        >
+                          Kaydet
+                        </button>
+                        <button
+                          onClick={() => setEditingId(null)}
+                          className="flex-1 text-[10px] bg-graphite-2 rounded py-1"
+                        >
+                          İptal
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap gap-1 mt-1">
+                      {img.tags.map(t => (
+                        <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-phosphor/10 text-phosphor/60">{t}</span>
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <button
-                  onClick={() => handleDelete(img.id)}
-                  className="absolute top-2 right-2 bg-red-500/90 hover:bg-red-500 text-white text-xs px-2 py-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
-                >
-                  Sil
-                </button>
+
+                {editingId !== img.id && (
+                  <div className="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <button
+                      onClick={() => startEditTags(img)}
+                      className="bg-graphite-2 hover:bg-phosphor hover:text-ink text-white text-xs px-2 py-1 rounded-md"
+                    >
+                      Etiket
+                    </button>
+                    <button
+                      onClick={() => handleDelete(img.id)}
+                      className="bg-red-500/90 hover:bg-red-500 text-white text-xs px-2 py-1 rounded-md"
+                    >
+                      Sil
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

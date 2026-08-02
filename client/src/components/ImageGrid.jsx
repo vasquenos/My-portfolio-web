@@ -1,6 +1,4 @@
-function ImageGrid({ images }) {
-  const API_URL = 'http://localhost:4000'
-
+function ImageGrid({ images, onImageClick }) {
   if (images.length === 0) {
     return (
       <div className="text-center py-24 text-phosphor/40">
@@ -14,7 +12,8 @@ function ImageGrid({ images }) {
       {images.map((img) => (
         <div
           key={img.id}
-          className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-graphite border border-graphite-2 hover:border-phosphor/40 transition-all duration-300"
+          onClick={() => onImageClick(img)}
+          className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-graphite border border-graphite-2 hover:border-phosphor/40 transition-all duration-300 cursor-pointer"
         >
           <img
             src={img.image_url}

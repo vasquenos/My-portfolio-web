@@ -1,6 +1,5 @@
 require('dotenv').config();
 const express = require('express');
-
 const cors = require('cors');
 const multer = require('multer');
 const jwt = require('jsonwebtoken');
@@ -24,17 +23,15 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '2mb' }));
 
-// Genel rate limit (tüm API için)
 const generalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300 });
 app.use('/api', generalLimiter);
 
-// Login'e özel sıkı limit (brute-force koruması)
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 8 * 1024 * 1024 }, // 8MB sınır
+  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB sınır
   fileFilter: (req, file, cb) => {
     if (!allowedTypes.includes(file.mimetype)) {
       return cb(new Error('Sadece jpg, png, webp veya gif yükleyebilirsin.'));
@@ -79,7 +76,7 @@ app.post('/api/admin/login', loginLimiter, async (req, res) => {
 });
 
 app.get('/api/images', (req, res) => {
-  const rows = db.prepare('SELECT * FROM images ORDER BY created_at DESC').all();
+  const rows = db.prepare('SELECT * FROM images ORDER BY order_index ASC, created_at DESC').all();
   const parsed = rows.map(r => ({ ...r, tags: JSON.parse(r.tags) }));
   const { tag } = req.query;
   const filtered = tag ? parsed.filter(img => img.tags.includes(tag)) : parsed;
@@ -109,14 +106,51 @@ app.post('/api/images', requireAuth, (req, res) => {
     try {
       const result = await uploadToCloudinary(req.file.buffer);
       const safeTitle = (title || '').toString().slice(0, 120);
-      const stmt = db.prepare('INSERT INTO images (image_url, public_id, title, tags) VALUES (?, ?, ?, ?)');
-      const info = stmt.run(result.secure_url, result.public_id, safeTitle, JSON.stringify(tagsArr));
+      const maxOrder = db.prepare('SELECT MAX(order_index) as m FROM images').get();
+      const nextOrder = (maxOrder.m || 0) + 1;
+      const stmt = db.prepare('INSERT INTO images (image_url, public_id, title, tags, order_index) VALUES (?, ?, ?, ?, ?)');
+      const info = stmt.run(result.secure_url, result.public_id, safeTitle, JSON.stringify(tagsArr), nextOrder);
       res.json({ id: info.lastInsertRowid, image_url: result.secure_url });
     } catch (e) {
       console.error(e);
       res.status(500).json({ error: 'Görsel yüklenemedi' });
     }
   });
+});
+
+// Görsel sıralamasını güncelle
+app.patch('/api/images/reorder', requireAuth, (req, res) => {
+  const { ids } = req.body; // sıralanmış id dizisi
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'Geçersiz veri' });
+  const stmt = db.prepare('UPDATE images SET order_index = ? WHERE id = ?');
+  const transaction = db.transaction((idList) => {
+    idList.forEach((id, index) => stmt.run(index, id));
+  });
+  transaction(ids);
+  res.json({ ok: true });
+});
+
+// Tek bir görselin etiketlerini güncelle
+app.patch('/api/images/:id/tags', requireAuth, (req, res) => {
+  const { tags } = req.body;
+  if (!Array.isArray(tags)) return res.status(400).json({ error: 'Geçersiz etiket verisi' });
+  db.prepare('UPDATE images SET tags = ? WHERE id = ?').run(JSON.stringify(tags), req.params.id);
+  res.json({ ok: true });
+});
+
+// Bir etiketi sistemden tamamen sil (tüm görsellerden çıkar)
+app.delete('/api/tags/:tagName', requireAuth, (req, res) => {
+  const tagName = req.params.tagName;
+  const rows = db.prepare('SELECT id, tags FROM images').all();
+  const stmt = db.prepare('UPDATE images SET tags = ? WHERE id = ?');
+  rows.forEach(row => {
+    const tags = JSON.parse(row.tags);
+    if (tags.includes(tagName)) {
+      const updated = tags.filter(t => t !== tagName);
+      stmt.run(JSON.stringify(updated), row.id);
+    }
+  });
+  res.json({ ok: true });
 });
 
 app.delete('/api/images/:id', requireAuth, async (req, res) => {
@@ -128,7 +162,6 @@ app.delete('/api/images/:id', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// Genel hata yakalayıcı (sunucunun çökmesini engeller)
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'Sunucu hatası' });
