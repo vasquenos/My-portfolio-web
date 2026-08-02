@@ -11,6 +11,7 @@ function AdminUpload() {
   const [selectedTags, setSelectedTags] = useState([])
   const [newTag, setNewTag] = useState('')
   const [message, setMessage] = useState('')
+  const [images, setImages] = useState([])
   const navigate = useNavigate()
   const token = localStorage.getItem('admin_token')
 
@@ -18,9 +19,14 @@ function AdminUpload() {
     fetch(`${API_URL}/api/tags`).then(r => r.json()).then(setExistingTags)
   }
 
+  const loadImages = () => {
+    fetch(`${API_URL}/api/images`).then(r => r.json()).then(setImages)
+  }
+
   useEffect(() => {
     if (!token) { navigate('/admin'); return }
     loadTags()
+    loadImages()
   }, [])
 
   const handleFileChange = (e) => {
@@ -70,6 +76,7 @@ function AdminUpload() {
         setMessage('Yüklendi ✔')
         setTitle(''); setFile(null); setPreview(null); setSelectedTags([])
         loadTags()
+        loadImages()
       } else {
         setMessage(data.error || 'Hata oluştu')
       }
@@ -78,11 +85,28 @@ function AdminUpload() {
     }
   }
 
+  const handleDelete = async (id) => {
+    if (!confirm('Bu görseli silmek istediğine emin misin?')) return
+    try {
+      const res = await fetch(`${API_URL}/api/images/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.status === 401) { navigate('/admin'); return }
+      if (res.ok) {
+        setImages(prev => prev.filter(img => img.id !== id))
+        loadTags()
+      }
+    } catch {
+      alert('Silinemedi, sunucuya bağlanılamadı.')
+    }
+  }
+
   return (
-    <div className="max-w-xl mx-auto px-6 py-12">
+    <div className="max-w-3xl mx-auto px-6 py-12">
       <h1 className="text-2xl font-bold mb-8">Yeni Görsel Yükle</h1>
 
-      <form onSubmit={handleSubmit} className="space-y-8">
+      <form onSubmit={handleSubmit} className="space-y-8 max-w-xl">
         <div>
           <label className="block text-sm text-phosphor/60 mb-2">Başlık</label>
           <input
@@ -173,6 +197,35 @@ function AdminUpload() {
           Yükle
         </button>
       </form>
+
+      <div className="mt-16 pt-10 border-t border-graphite-2">
+        <h2 className="text-xl font-bold mb-6">Yüklenenler ({images.length})</h2>
+        {images.length === 0 ? (
+          <p className="text-phosphor/40 text-sm">Henüz görsel yok.</p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            {images.map(img => (
+              <div key={img.id} className="relative group rounded-lg overflow-hidden border border-graphite-2 bg-graphite">
+                <img src={img.image_url} alt={img.title} className="w-full h-32 object-cover" />
+                <div className="p-2">
+                  <p className="text-xs truncate text-phosphor/70">{img.title || 'Başlıksız'}</p>
+                  <div className="flex flex-wrap gap-1 mt-1">
+                    {img.tags.map(t => (
+                      <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-phosphor/10 text-phosphor/60">{t}</span>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={() => handleDelete(img.id)}
+                  className="absolute top-2 right-2 bg-red-500/90 hover:bg-red-500 text-white text-xs px-2 py-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity"
+                >
+                  Sil
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
