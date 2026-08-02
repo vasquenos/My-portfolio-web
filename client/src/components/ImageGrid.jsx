@@ -17,7 +17,7 @@ function ImageGrid({ images }) {
           className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-graphite border border-graphite-2 hover:border-phosphor/40 transition-all duration-300"
         >
           <img
-            src={`${API_URL}/uploads/${img.filename}`}
+            src={img.image_url}
             alt={img.title}
             className="w-full h-auto block group-hover:scale-[1.02] transition-transform duration-500"
             loading="lazy"

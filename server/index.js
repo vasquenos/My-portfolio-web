@@ -6,9 +6,14 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
-const path = require('path');
-const fs = require('fs');
+const { v2: cloudinary } = require('cloudinary');
 const db = require('./db');
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+});
 
 const app = express();
 app.use(helmet({ crossOriginResourcePolicy: false }));
@@ -24,21 +29,9 @@ app.use('/api', generalLimiter);
 // Login'e özel sıkı limit (brute-force koruması)
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
 
-const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
-app.use('/uploads', express.static(uploadDir));
-
-const storage = multer.diskStorage({
-  destination: uploadDir,
-  filename: (req, file, cb) => {
-    const unique = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, unique + path.extname(file.originalname).toLowerCase());
-  }
-});
-
 const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 }, // 8MB sınır
   fileFilter: (req, file, cb) => {
     if (!allowedTypes.includes(file.mimetype)) {
@@ -47,6 +40,16 @@ const upload = multer({
     cb(null, true);
   }
 });
+
+function uploadToCloudinary(buffer) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: 'vasquenos-portfolyo' },
+      (err, result) => err ? reject(err) : resolve(result)
+    );
+    stream.end(buffer);
+  });
+}
 
 function requireAuth(req, res, next) {
   const authHeader = req.headers.authorization;
@@ -89,8 +92,9 @@ app.get('/api/tags', (req, res) => {
 });
 
 app.post('/api/images', requireAuth, (req, res) => {
-  upload.single('image')(req, res, (err) => {
+  upload.single('image')(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message });
+    if (!req.file) return res.status(400).json({ error: 'Görsel gerekli' });
 
     const { title, tags } = req.body;
     let tagsArr;
@@ -99,19 +103,24 @@ app.post('/api/images', requireAuth, (req, res) => {
     } catch {
       return res.status(400).json({ error: 'Geçersiz etiket verisi' });
     }
-    if (!req.file) return res.status(400).json({ error: 'Görsel gerekli' });
 
-    const safeTitle = (title || '').toString().slice(0, 120);
-    const stmt = db.prepare('INSERT INTO images (filename, title, tags) VALUES (?, ?, ?)');
-    const info = stmt.run(req.file.filename, safeTitle, JSON.stringify(tagsArr));
-    res.json({ id: info.lastInsertRowid });
+    try {
+      const result = await uploadToCloudinary(req.file.buffer);
+      const safeTitle = (title || '').toString().slice(0, 120);
+      const stmt = db.prepare('INSERT INTO images (image_url, public_id, title, tags) VALUES (?, ?, ?, ?)');
+      const info = stmt.run(result.secure_url, result.public_id, safeTitle, JSON.stringify(tagsArr));
+      res.json({ id: info.lastInsertRowid, image_url: result.secure_url });
+    } catch (e) {
+      console.error(e);
+      res.status(500).json({ error: 'Görsel yüklenemedi' });
+    }
   });
 });
 
-app.delete('/api/images/:id', requireAuth, (req, res) => {
+app.delete('/api/images/:id', requireAuth, async (req, res) => {
   const row = db.prepare('SELECT * FROM images WHERE id = ?').get(req.params.id);
   if (row) {
-    fs.unlink(path.join(uploadDir, row.filename), () => {});
+    try { await cloudinary.uploader.destroy(row.public_id); } catch (e) { console.error(e); }
     db.prepare('DELETE FROM images WHERE id = ?').run(req.params.id);
   }
   res.json({ ok: true });
