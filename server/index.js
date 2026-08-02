@@ -1,0 +1,127 @@
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const multer = require('multer');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const path = require('path');
+const fs = require('fs');
+const db = require('./db');
+
+const app = express();
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(cors({
+  origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+}));
+app.use(express.json({ limit: '2mb' }));
+
+// Genel rate limit (tüm API için)
+const generalLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300 });
+app.use('/api', generalLimiter);
+
+// Login'e özel sıkı limit (brute-force koruması)
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 });
+
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
+app.use('/uploads', express.static(uploadDir));
+
+const storage = multer.diskStorage({
+  destination: uploadDir,
+  filename: (req, file, cb) => {
+    const unique = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(null, unique + path.extname(file.originalname).toLowerCase());
+  }
+});
+
+const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const upload = multer({
+  storage,
+  limits: { fileSize: 8 * 1024 * 1024 }, // 8MB sınır
+  fileFilter: (req, file, cb) => {
+    if (!allowedTypes.includes(file.mimetype)) {
+      return cb(new Error('Sadece jpg, png, webp veya gif yükleyebilirsin.'));
+    }
+    cb(null, true);
+  }
+});
+
+function requireAuth(req, res, next) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader) return res.status(401).json({ error: 'Token yok' });
+  const token = authHeader.split(' ')[1];
+  try {
+    jwt.verify(token, process.env.JWT_SECRET);
+    next();
+  } catch {
+    res.status(401).json({ error: 'Geçersiz token' });
+  }
+}
+
+app.post('/api/admin/login', loginLimiter, async (req, res) => {
+  const { password } = req.body;
+  if (!password || typeof password !== 'string') {
+    return res.status(400).json({ error: 'Şifre gerekli' });
+  }
+  const valid = await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH || '');
+  if (!valid) {
+    return res.status(401).json({ error: 'Şifre hatalı' });
+  }
+  const token = jwt.sign({ role: 'admin' }, process.env.JWT_SECRET, { expiresIn: '12h' });
+  res.json({ token });
+});
+
+app.get('/api/images', (req, res) => {
+  const rows = db.prepare('SELECT * FROM images ORDER BY created_at DESC').all();
+  const parsed = rows.map(r => ({ ...r, tags: JSON.parse(r.tags) }));
+  const { tag } = req.query;
+  const filtered = tag ? parsed.filter(img => img.tags.includes(tag)) : parsed;
+  res.json(filtered);
+});
+
+app.get('/api/tags', (req, res) => {
+  const rows = db.prepare('SELECT tags FROM images').all();
+  const set = new Set();
+  rows.forEach(r => JSON.parse(r.tags).forEach(t => set.add(t)));
+  res.json([...set]);
+});
+
+app.post('/api/images', requireAuth, (req, res) => {
+  upload.single('image')(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+
+    const { title, tags } = req.body;
+    let tagsArr;
+    try {
+      tagsArr = JSON.parse(tags || '[]');
+    } catch {
+      return res.status(400).json({ error: 'Geçersiz etiket verisi' });
+    }
+    if (!req.file) return res.status(400).json({ error: 'Görsel gerekli' });
+
+    const safeTitle = (title || '').toString().slice(0, 120);
+    const stmt = db.prepare('INSERT INTO images (filename, title, tags) VALUES (?, ?, ?)');
+    const info = stmt.run(req.file.filename, safeTitle, JSON.stringify(tagsArr));
+    res.json({ id: info.lastInsertRowid });
+  });
+});
+
+app.delete('/api/images/:id', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT * FROM images WHERE id = ?').get(req.params.id);
+  if (row) {
+    fs.unlink(path.join(uploadDir, row.filename), () => {});
+    db.prepare('DELETE FROM images WHERE id = ?').run(req.params.id);
+  }
+  res.json({ ok: true });
+});
+
+// Genel hata yakalayıcı (sunucunun çökmesini engeller)
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(500).json({ error: 'Sunucu hatası' });
+});
+
+const PORT = process.env.PORT || 4000;
+app.listen(PORT, () => console.log(`Sunucu ${PORT} portunda çalışıyor`));

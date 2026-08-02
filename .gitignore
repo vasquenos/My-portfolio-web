@@ -1,0 +1,6 @@
+node_modules/
+server/.env
+server/portfolyo.db
+server/uploads/
+client/dist/
+.DS_Store
