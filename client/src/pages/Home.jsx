@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import TagFilter from '../components/TagFilter'
 import ImageGrid from '../components/ImageGrid'
 
-const API_URL = 'http://localhost:4000'
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
 
 function Home() {
   const [tags, setTags] = useState([])
