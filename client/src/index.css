@@ -37,3 +37,8 @@ body::before {
 .animate-fadein {
   animation: fadein 0.35s ease-out;
 }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}

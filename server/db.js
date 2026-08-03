@@ -1,23 +1,37 @@
-const Database = require('better-sqlite3');
-const db = new Database('portfolyo.db');
+const { createClient } = require('@libsql/client');
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS images (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    image_url TEXT NOT NULL,
-    public_id TEXT NOT NULL,
-    title TEXT,
-    tags TEXT NOT NULL DEFAULT '[]',
-    order_index INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT DEFAULT CURRENT_TIMESTAMP
-  )
-`);
+const db = createClient({
+  url: process.env.TURSO_DATABASE_URL,
+  authToken: process.env.TURSO_AUTH_TOKEN,
+});
 
-// Eski tablo varsa ve order_index kolonu yoksa ekle
-try {
-  db.exec(`ALTER TABLE images ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0`);
-} catch (e) {
-  // kolon zaten varsa hata verir, göz ardı et
+async function initDb() {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL UNIQUE,
+      order_index INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS images (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      image_url TEXT NOT NULL,
+      public_id TEXT NOT NULL,
+      title TEXT,
+      description TEXT,
+      order_index INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS image_tags (
+      image_id INTEGER NOT NULL,
+      tag_id INTEGER NOT NULL,
+      order_index INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (image_id, tag_id)
+    )
+  `);
 }
 
-module.exports = db;
+module.exports = { db, initDb };
