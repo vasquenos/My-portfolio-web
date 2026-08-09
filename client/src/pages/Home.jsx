@@ -8,6 +8,7 @@ function Home() {
   const [tags, setTags] = useState([])
   const [images, setImages] = useState([])
   const [activeTag, setActiveTag] = useState(null)
+  const [activeSub, setActiveSub] = useState(null)
   const [loading, setLoading] = useState(true)
   const [selectedImage, setSelectedImage] = useState(null)
 
@@ -16,21 +17,26 @@ function Home() {
   }, [])
 
   useEffect(() => {
-    const url = activeTag
-      ? `${API_URL}/api/images?tag=${encodeURIComponent(activeTag)}`
+    const tag = activeSub || activeTag
+    const url = tag
+      ? `${API_URL}/api/images?tag=${encodeURIComponent(tag)}`
       : `${API_URL}/api/images`
     fetch(url)
       .then(r => r.json())
       .then(data => { setImages(data); setLoading(false) })
-  }, [activeTag])
+  }, [activeTag, activeSub])
 
-  const selectTag = (tag) => { setActiveTag(tag); setLoading(true) }
+  const selectTag = (tag) => { setActiveTag(tag); setActiveSub(null); setLoading(true) }
+  const selectSub = (sub) => { setActiveSub(sub); setLoading(true) }
 
   useEffect(() => {
     const handleEsc = (e) => e.key === 'Escape' && setSelectedImage(null)
     window.addEventListener('keydown', handleEsc)
     return () => window.removeEventListener('keydown', handleEsc)
   }, [])
+
+  const activeMain = tags.find(t => t.name === activeTag) || null
+  const subs = activeMain?.children || []
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
@@ -40,15 +46,47 @@ function Home() {
       </header>
 
       <div className="mb-8">
-        <TagFilter tags={tags} activeTag={activeTag} onSelect={selectTag} />
+        <TagFilter tags={tags.map(t => t.name)} activeTag={activeTag} onSelect={selectTag} />
       </div>
 
-      <div key={activeTag || 'all'} className="animate-fadein">
-        {loading ? (
-          <div className="text-center py-24 text-phosphor/40">Yükleniyor...</div>
-        ) : (
-          <ImageGrid images={images} onImageClick={setSelectedImage} />
+      <div key={`${activeTag || 'all'}-${activeSub || 'all'}`} className="flex flex-col md:flex-row gap-6 animate-fadein">
+        {subs.length > 0 && (
+          <aside className="shrink-0 md:w-44">
+            <div className="flex md:flex-col gap-2 overflow-x-auto md:overflow-visible pb-2 md:pb-0">
+              <button
+                onClick={() => selectSub(null)}
+                className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                  !activeSub
+                    ? 'bg-phosphor text-ink border-phosphor font-medium'
+                    : 'bg-graphite text-phosphor/70 border-graphite-2 hover:border-phosphor/40'
+                }`}
+              >
+                Tümü
+              </button>
+              {subs.map(s => (
+                <button
+                  key={s.name}
+                  onClick={() => selectSub(s.name)}
+                  className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-sm border transition-colors ${
+                    activeSub === s.name
+                      ? 'bg-phosphor text-ink border-phosphor font-medium'
+                      : 'bg-graphite text-phosphor/70 border-graphite-2 hover:border-phosphor/40'
+                  }`}
+                >
+                  {s.name}
+                </button>
+              ))}
+            </div>
+          </aside>
         )}
+
+        <div className="flex-1 min-w-0">
+          {loading ? (
+            <div className="text-center py-24 text-phosphor/40">Yükleniyor...</div>
+          ) : (
+            <ImageGrid images={images} onImageClick={setSelectedImage} />
+          )}
+        </div>
       </div>
 
       {selectedImage && (

@@ -44,13 +44,23 @@ function requireAuth(req, res, next) {
   }
 }
 
-async function getOrCreateTag(name) {
+async function getOrCreateTag(name, parent = null) {
   const existing = await db.execute({ sql: 'SELECT * FROM tags WHERE name = ?', args: [name] });
   if (existing.rows.length > 0) return existing.rows[0];
-  const maxRes = await db.execute('SELECT MAX(order_index) as m FROM tags');
+  let parentId = null;
+  if (parent) {
+    const parentRes = await db.execute({ sql: 'SELECT id FROM tags WHERE name = ?', args: [parent] });
+    if (parentRes.rows.length > 0) parentId = parentRes.rows[0].id;
+  }
+  const maxRes = parentId
+    ? await db.execute({ sql: 'SELECT MAX(order_index) as m FROM tags WHERE parent_id = ?', args: [parentId] })
+    : await db.execute('SELECT MAX(order_index) as m FROM tags WHERE parent_id IS NULL');
   const nextOrder = (maxRes.rows[0].m || 0) + 1;
-  const insertRes = await db.execute({ sql: 'INSERT INTO tags (name, order_index) VALUES (?, ?)', args: [name, nextOrder] });
-  return { id: Number(insertRes.lastInsertRowid), name, order_index: nextOrder };
+  const insertRes = await db.execute({
+    sql: 'INSERT INTO tags (name, order_index, parent_id) VALUES (?, ?, ?)',
+    args: [name, nextOrder, parentId]
+  });
+  return { id: Number(insertRes.lastInsertRowid), name, order_index: nextOrder, parent_id: parentId };
 }
 
 async function attachTags(imageRows) {
@@ -82,17 +92,35 @@ app.get('/api/images', async (req, res) => {
   const { tag } = req.query;
   let result;
   if (tag) {
-    result = await db.execute({
-      sql: `
-        SELECT images.*, image_tags.order_index as tag_order
-        FROM images
-        JOIN image_tags ON image_tags.image_id = images.id
-        JOIN tags ON tags.id = image_tags.tag_id
-        WHERE tags.name = ?
-        ORDER BY image_tags.order_index ASC
-      `,
-      args: [tag]
-    });
+    const tagRes = await db.execute({ sql: 'SELECT id FROM tags WHERE name = ?', args: [tag] });
+    if (tagRes.rows.length === 0) return res.json([]);
+    const tagId = tagRes.rows[0].id;
+    const childRes = await db.execute({ sql: 'SELECT id FROM tags WHERE parent_id = ?', args: [tagId] });
+    if (childRes.rows.length === 0) {
+      result = await db.execute({
+        sql: `
+          SELECT images.*
+          FROM images
+          JOIN image_tags ON image_tags.image_id = images.id
+          WHERE image_tags.tag_id = ?
+          ORDER BY image_tags.order_index ASC
+        `,
+        args: [tagId]
+      });
+    } else {
+      const ids = [tagId, ...childRes.rows.map(r => r.id)];
+      const placeholders = ids.map(() => '?').join(',');
+      result = await db.execute({
+        sql: `
+          SELECT DISTINCT images.*
+          FROM images
+          JOIN image_tags ON image_tags.image_id = images.id
+          WHERE image_tags.tag_id IN (${placeholders})
+          ORDER BY images.order_index ASC
+        `,
+        args: ids
+      });
+    }
   } else {
     result = await db.execute('SELECT * FROM images ORDER BY order_index ASC');
   }
@@ -101,8 +129,36 @@ app.get('/api/images', async (req, res) => {
 });
 
 app.get('/api/tags', async (req, res) => {
-  const result = await db.execute('SELECT * FROM tags ORDER BY order_index ASC');
-  res.json(result.rows.map(r => r.name));
+  const result = await db.execute('SELECT * FROM tags');
+  const mains = result.rows
+    .filter(r => r.parent_id == null)
+    .sort((a, b) => a.order_index - b.order_index)
+    .map(r => ({ id: r.id, name: r.name, order_index: r.order_index, children: [] }));
+  const childRows = result.rows
+    .filter(r => r.parent_id != null)
+    .sort((a, b) => a.order_index - b.order_index);
+  mains.forEach(m => {
+    m.children = childRows
+      .filter(r => r.parent_id === m.id)
+      .map(r => ({ id: r.id, name: r.name, order_index: r.order_index }));
+  });
+  res.json(mains);
+});
+
+app.post('/api/tags', requireAuth, async (req, res) => {
+  const { name, parent } = req.body;
+  if (!name || !name.trim()) return res.status(400).json({ error: 'Etiket adı gerekli' });
+  if (parent) {
+    const parentRes = await db.execute({ sql: 'SELECT id FROM tags WHERE name = ?', args: [parent] });
+    if (parentRes.rows.length === 0) return res.status(404).json({ error: 'Ana etiket bulunamadı' });
+  }
+  try {
+    const tag = await getOrCreateTag(name.trim(), parent || null);
+    res.json({ id: tag.id, name: tag.name });
+  } catch (e) {
+    console.error(e);
+    res.status(400).json({ error: 'Etiket eklenemedi' });
+  }
 });
 
 app.post('/api/cloudinary/sign', requireAuth, (req, res) => {
@@ -195,10 +251,20 @@ app.patch('/api/images/reorder-in-tag', requireAuth, async (req, res) => {
 });
 
 app.patch('/api/tags/reorder', requireAuth, async (req, res) => {
-  const { order } = req.body;
+  const { order, parent } = req.body;
   if (!Array.isArray(order)) return res.status(400).json({ error: 'Geçersiz veri' });
+  let parentId = null;
+  if (parent) {
+    const parentRes = await db.execute({ sql: 'SELECT id FROM tags WHERE name = ?', args: [parent] });
+    if (parentRes.rows.length === 0) return res.status(404).json({ error: 'Ana etiket bulunamadı' });
+    parentId = parentRes.rows[0].id;
+  }
   for (let i = 0; i < order.length; i++) {
-    await db.execute({ sql: 'UPDATE tags SET order_index = ? WHERE name = ?', args: [i, order[i]] });
+    if (parentId) {
+      await db.execute({ sql: 'UPDATE tags SET order_index = ? WHERE name = ? AND parent_id = ?', args: [i, order[i], parentId] });
+    } else {
+      await db.execute({ sql: 'UPDATE tags SET order_index = ? WHERE name = ? AND parent_id IS NULL', args: [i, order[i]] });
+    }
   }
   res.json({ ok: true });
 });
@@ -218,8 +284,11 @@ app.delete('/api/tags/:name', requireAuth, async (req, res) => {
   const tagRes = await db.execute({ sql: 'SELECT id FROM tags WHERE name = ?', args: [req.params.name] });
   if (tagRes.rows.length > 0) {
     const tagId = tagRes.rows[0].id;
-    await db.execute({ sql: 'DELETE FROM image_tags WHERE tag_id = ?', args: [tagId] });
-    await db.execute({ sql: 'DELETE FROM tags WHERE id = ?', args: [tagId] });
+    const childRes = await db.execute({ sql: 'SELECT id FROM tags WHERE parent_id = ?', args: [tagId] });
+    const ids = [tagId, ...childRes.rows.map(r => r.id)];
+    const placeholders = ids.map(() => '?').join(',');
+    await db.execute({ sql: `DELETE FROM image_tags WHERE tag_id IN (${placeholders})`, args: ids });
+    await db.execute({ sql: `DELETE FROM tags WHERE id IN (${placeholders})`, args: ids });
   }
   res.json({ ok: true });
 });

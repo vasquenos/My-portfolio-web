@@ -11,6 +11,7 @@ function AdminUpload() {
   const [existingTags, setExistingTags] = useState([])
   const [selectedTags, setSelectedTags] = useState([])
   const [newTag, setNewTag] = useState('')
+  const [newTagParent, setNewTagParent] = useState('')
   const [message, setMessage] = useState('')
   const [images, setImages] = useState([])
 
@@ -22,6 +23,8 @@ function AdminUpload() {
   const [renamingTag, setRenamingTag] = useState(null)
   const [renameValue, setRenameValue] = useState('')
   const [tagDragIndex, setTagDragIndex] = useState(null)
+  const [childDragIndex, setChildDragIndex] = useState(null)
+  const [childDragParent, setChildDragParent] = useState(null)
 
   const [filterTag, setFilterTag] = useState('')
   const [filterImages, setFilterImages] = useState([])
@@ -64,12 +67,24 @@ function AdminUpload() {
     setSelectedTags(prev => prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag])
   }
 
-  const createNewTag = () => {
+  const allTagNames = existingTags.flatMap(t => [t.name, ...t.children.map(c => c.name)])
+
+  const createNewTag = async () => {
     const clean = newTag.trim()
     if (!clean) return
-    if (!existingTags.includes(clean)) setExistingTags(prev => [...prev, clean])
-    if (!selectedTags.includes(clean)) setSelectedTags(prev => [...prev, clean])
-    setNewTag('')
+    const res = await fetch(`${API_URL}/api/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: clean, parent: newTagParent || null })
+    })
+    const data = await res.json()
+    if (res.ok) {
+      await loadTags()
+      if (!selectedTags.includes(clean)) setSelectedTags(prev => [...prev, clean])
+      setNewTag(''); setNewTagParent('')
+    } else {
+      alert(data.error || 'Etiket eklenemedi')
+    }
   }
 
   const handleSubmit = async (e) => {
@@ -181,7 +196,7 @@ function AdminUpload() {
     else { alert('Bu isimde bir etiket zaten var.') }
   }
 
-  // Etiket sırası sürükle-bırak
+  // Etiket sırası sürükle-bırak (ana etiketler)
   const handleTagDrop = async (index) => {
     if (tagDragIndex === null || tagDragIndex === index) return
     const reordered = [...existingTags]
@@ -192,7 +207,25 @@ function AdminUpload() {
     await fetch(`${API_URL}/api/tags/reorder`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ order: reordered })
+      body: JSON.stringify({ order: reordered.map(t => t.name) })
+    })
+  }
+
+  // Alt etiket sırası sürükle-bırak
+  const handleChildDrop = async (parentName, index) => {
+    if (childDragParent !== parentName || childDragIndex === null || childDragIndex === index) return
+    const parent = existingTags.find(t => t.name === parentName)
+    if (!parent) return
+    const reordered = [...parent.children]
+    const [moved] = reordered.splice(childDragIndex, 1)
+    reordered.splice(index, 0, moved)
+    setExistingTags(prev => prev.map(t => t.name === parentName ? { ...t, children: reordered } : t))
+    setChildDragIndex(null)
+    setChildDragParent(null)
+    await fetch(`${API_URL}/api/tags/reorder`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ order: reordered.map(c => c.name), parent: parentName })
     })
   }
 
@@ -253,25 +286,46 @@ function AdminUpload() {
           <div className="border border-graphite-2 rounded-xl p-5 space-y-5">
             <div>
               <p className="text-sm font-semibold mb-3">Etiket Seç</p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-col gap-2">
                 {existingTags.map(tag => (
-                  <button type="button" key={tag} onClick={() => toggleTag(tag)}
-                    className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
-                      selectedTags.includes(tag) ? 'bg-phosphor text-ink border-phosphor font-medium' : 'bg-ink border-graphite-2 text-phosphor/70 hover:border-phosphor/40'
-                    }`}>
-                    {selectedTags.includes(tag) ? '✓ ' : ''}{tag}
-                  </button>
+                  <div key={tag.id} className="space-y-1.5">
+                    <button type="button" onClick={() => toggleTag(tag.name)}
+                      className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
+                        selectedTags.includes(tag.name) ? 'bg-phosphor text-ink border-phosphor font-medium' : 'bg-ink border-graphite-2 text-phosphor/70 hover:border-phosphor/40'
+                      }`}>
+                      {selectedTags.includes(tag.name) ? '✓ ' : ''}{tag.name}
+                    </button>
+                    {tag.children.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pl-4">
+                        {tag.children.map(child => (
+                          <button type="button" key={child.id} onClick={() => toggleTag(child.name)}
+                            className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
+                              selectedTags.includes(child.name) ? 'bg-phosphor text-ink border-phosphor font-medium' : 'bg-ink border-graphite-2 text-phosphor/60 hover:border-phosphor/40'
+                            }`}>
+                            {selectedTags.includes(child.name) ? '✓ ' : ''}{child.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 ))}
               </div>
             </div>
             <div className="pt-4 border-t border-graphite-2">
               <p className="text-sm font-semibold mb-3">Yeni Etiket Oluştur</p>
-              <div className="flex gap-2">
-                <input value={newTag} onChange={(e) => setNewTag(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), createNewTag())}
-                  placeholder="örn: business, portrait"
-                  className="flex-1 bg-ink border border-graphite-2 rounded-lg px-4 py-2 text-sm outline-none focus:border-phosphor/50" />
-                <button type="button" onClick={createNewTag} className="px-4 py-2 bg-graphite-2 rounded-lg text-sm">Ekle</button>
+              <div className="flex flex-col gap-2">
+                <select value={newTagParent} onChange={(e) => setNewTagParent(e.target.value)}
+                  className="bg-ink border border-graphite-2 rounded-lg px-3 py-2 text-sm outline-none focus:border-phosphor/50">
+                  <option value="">(Ana etiket)</option>
+                  {existingTags.map(t => <option key={t.id} value={t.name}>{t.name}</option>)}
+                </select>
+                <div className="flex gap-2">
+                  <input value={newTag} onChange={(e) => setNewTag(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), createNewTag())}
+                    placeholder="örn: business, portrait"
+                    className="flex-1 bg-ink border border-graphite-2 rounded-lg px-4 py-2 text-sm outline-none focus:border-phosphor/50" />
+                  <button type="button" onClick={createNewTag} className="px-4 py-2 bg-graphite-2 rounded-lg text-sm">Ekle</button>
+                </div>
               </div>
             </div>
           </div>
@@ -285,23 +339,50 @@ function AdminUpload() {
       <div className="pt-10 border-t border-graphite-2">
         <h2 className="text-xl font-bold mb-2">Etiketleri Yönet</h2>
         <p className="text-xs text-phosphor/40 mb-4">Sürükleyerek ana sayfadaki sırayı değiştir.</p>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-col gap-3">
           {existingTags.map((tag, index) => (
-            <div key={tag} draggable onDragStart={() => setTagDragIndex(index)} onDragOver={(e) => e.preventDefault()} onDrop={() => handleTagDrop(index)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-graphite border border-graphite-2 text-sm cursor-grab active:cursor-grabbing">
-              {renamingTag === tag ? (
-                <>
-                  <input value={renameValue} onChange={(e) => setRenameValue(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && saveRenameTag(tag)}
-                    className="bg-ink border border-graphite-2 rounded px-2 py-0.5 text-xs w-24" autoFocus />
-                  <button onClick={() => saveRenameTag(tag)} className="text-phosphor text-xs">✓</button>
-                </>
-              ) : (
-                <>
-                  <span>{tag}</span>
-                  <button onClick={() => startRenameTag(tag)} className="text-phosphor/50 hover:text-phosphor text-xs">✎</button>
-                  <button onClick={() => deleteGlobalTag(tag)} className="text-red-400 hover:text-red-300 text-xs font-bold">✕</button>
-                </>
+            <div key={tag.id} className="space-y-2">
+              <div draggable onDragStart={() => setTagDragIndex(index)} onDragOver={(e) => e.preventDefault()} onDrop={() => handleTagDrop(index)}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-graphite border border-graphite-2 text-sm cursor-grab active:cursor-grabbing w-fit">
+                {renamingTag === tag.name ? (
+                  <>
+                    <input value={renameValue} onChange={(e) => setRenameValue(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && saveRenameTag(tag.name)}
+                      className="bg-ink border border-graphite-2 rounded px-2 py-0.5 text-xs w-24" autoFocus />
+                    <button onClick={() => saveRenameTag(tag.name)} className="text-phosphor text-xs">✓</button>
+                  </>
+                ) : (
+                  <>
+                    <span>{tag.name}</span>
+                    <button onClick={() => startRenameTag(tag.name)} className="text-phosphor/50 hover:text-phosphor text-xs">✎</button>
+                    <button onClick={() => deleteGlobalTag(tag.name)} className="text-red-400 hover:text-red-300 text-xs font-bold">✕</button>
+                  </>
+                )}
+              </div>
+              {tag.children.length > 0 && (
+                <div className="pl-6 flex flex-wrap gap-2">
+                  {tag.children.map((child, childIndex) => (
+                    <div key={child.id} draggable
+                      onDragStart={() => { setChildDragParent(tag.name); setChildDragIndex(childIndex) }}
+                      onDragOver={(e) => e.preventDefault()} onDrop={() => handleChildDrop(tag.name, childIndex)}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-ink border border-graphite-2 text-xs cursor-grab active:cursor-grabbing">
+                      {renamingTag === child.name ? (
+                        <>
+                          <input value={renameValue} onChange={(e) => setRenameValue(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && saveRenameTag(child.name)}
+                            className="bg-graphite border border-graphite-2 rounded px-2 py-0.5 text-xs w-24" autoFocus />
+                          <button onClick={() => saveRenameTag(child.name)} className="text-phosphor text-xs">✓</button>
+                        </>
+                      ) : (
+                        <>
+                          <span>{child.name}</span>
+                          <button onClick={() => startRenameTag(child.name)} className="text-phosphor/50 hover:text-phosphor text-xs">✎</button>
+                          <button onClick={() => deleteGlobalTag(child.name)} className="text-red-400 hover:text-red-300 text-xs font-bold">✕</button>
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           ))}
@@ -315,7 +396,7 @@ function AdminUpload() {
         <select value={filterTag} onChange={(e) => setFilterTag(e.target.value)}
           className="bg-graphite border border-graphite-2 rounded-lg px-4 py-2 text-sm mb-4">
           <option value="">Etiket seç...</option>
-          {existingTags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+          {allTagNames.map(tag => <option key={tag} value={tag}>{tag}</option>)}
         </select>
         {filterTag && (
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
@@ -348,7 +429,7 @@ function AdminUpload() {
                     <textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} placeholder="Açıklama" rows={2}
                       className="w-full text-xs bg-ink border border-graphite-2 rounded px-2 py-1 resize-none" />
                     <div className="flex flex-wrap gap-1">
-                      {existingTags.map(tag => (
+                      {allTagNames.map(tag => (
                         <button key={tag} type="button" onClick={() => toggleEditTag(tag)}
                           className={`text-[10px] px-1.5 py-0.5 rounded-full border ${editTags.includes(tag) ? 'bg-phosphor text-ink border-phosphor' : 'bg-ink border-graphite-2 text-phosphor/60'}`}>
                           {tag}

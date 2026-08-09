@@ -8,17 +8,17 @@ function ImageGrid({ images, onImageClick }) {
   }
 
   return (
-    <div className="columns-1 sm:columns-2 lg:columns-3 gap-4 [column-fill:_balance]">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
       {images.map((img) => (
         <div
           key={img.id}
           onClick={() => onImageClick(img)}
-          className="group relative mb-4 break-inside-avoid overflow-hidden rounded-xl bg-graphite border border-graphite-2 hover:border-phosphor/40 transition-all duration-300 cursor-pointer"
+          className="group relative aspect-[4/5] overflow-hidden rounded-xl bg-graphite border border-graphite-2 hover:border-phosphor/40 transition-all duration-300 cursor-pointer"
         >
           <img
             src={img.image_url}
             alt={img.title}
-            className="w-full h-auto block group-hover:scale-[1.02] transition-transform duration-500"
+            className="absolute inset-0 w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500"
             loading="lazy"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-ink/90 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-4">
