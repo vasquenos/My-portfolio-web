@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
@@ -32,24 +32,32 @@ function AdminUpload() {
   const navigate = useNavigate()
   const token = localStorage.getItem('admin_token')
 
-  const loadTags = () => fetch(`${API_URL}/api/tags`).then(r => r.json()).then(setExistingTags)
-  const loadImages = () => fetch(`${API_URL}/api/images`).then(r => r.json()).then(setImages)
+  const loadTags = useCallback(() => fetch(`${API_URL}/api/tags`).then(r => r.json()).then(setExistingTags), [])
+  const loadImages = useCallback(() => fetch(`${API_URL}/api/images`).then(r => r.json()).then(setImages), [])
 
   useEffect(() => {
     if (!token) { navigate('/admin'); return }
     loadTags()
     loadImages()
-  }, [])
+  }, [token, navigate, loadTags, loadImages])
 
   useEffect(() => {
-    if (!filterTag) { setFilterImages([]); return }
+    if (!filterTag) return
     fetch(`${API_URL}/api/images?tag=${encodeURIComponent(filterTag)}`).then(r => r.json()).then(setFilterImages)
   }, [filterTag])
 
   const handleFileChange = (e) => {
     const f = e.target.files[0]
+    if (f && f.size > 25 * 1024 * 1024) {
+      setMessage('Görsel 25MB\'dan büyük olamaz.')
+      e.target.value = ''
+      setFile(null)
+      setPreview(null)
+      return
+    }
     setFile(f)
     setPreview(f ? URL.createObjectURL(f) : null)
+    setMessage('')
   }
 
   const toggleTag = (tag) => {
@@ -68,19 +76,42 @@ function AdminUpload() {
     e.preventDefault()
     if (!file) { setMessage('Görsel seçmelisin.'); return }
     if (selectedTags.length === 0) { setMessage('En az bir etiket seçmelisin.'); return }
-    setMessage('Yükleniyor...')
-
-    const formData = new FormData()
-    formData.append('image', file)
-    formData.append('title', title)
-    formData.append('description', description)
-    formData.append('tags', JSON.stringify(selectedTags))
 
     try {
+      const signRes = await fetch(`${API_URL}/api/cloudinary/sign`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (signRes.status === 401) { navigate('/admin'); return }
+      const sign = await signRes.json()
+      if (!signRes.ok) { setMessage(sign.error || 'Yükleme imzası alınamadı'); return }
+
+      setMessage('Cloudinary\'e yükleniyor...')
+      const cloudForm = new FormData()
+      cloudForm.append('file', file)
+      cloudForm.append('api_key', sign.apiKey)
+      cloudForm.append('timestamp', sign.timestamp)
+      cloudForm.append('folder', sign.folder)
+      cloudForm.append('signature', sign.signature)
+
+      const cloudRes = await fetch(`https://api.cloudinary.com/v1_1/${sign.cloudName}/image/upload`, {
+        method: 'POST',
+        body: cloudForm
+      })
+      const cloudData = await cloudRes.json()
+      if (!cloudRes.ok) { setMessage(cloudData.error?.message || 'Cloudinary yükleme hatası'); return }
+
+      setMessage('Veritabanına kaydediliyor...')
       const res = await fetch(`${API_URL}/api/images`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: formData
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          title,
+          description,
+          tags: selectedTags,
+          image_url: cloudData.secure_url,
+          public_id: cloudData.public_id
+        })
       })
       if (res.status === 401) { navigate('/admin'); return }
       const data = await res.json()

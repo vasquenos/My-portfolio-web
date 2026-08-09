@@ -16,7 +16,6 @@ function Home() {
   }, [])
 
   useEffect(() => {
-    setLoading(true)
     const url = activeTag
       ? `${API_URL}/api/images?tag=${encodeURIComponent(activeTag)}`
       : `${API_URL}/api/images`
@@ -24,6 +23,8 @@ function Home() {
       .then(r => r.json())
       .then(data => { setImages(data); setLoading(false) })
   }, [activeTag])
+
+  const selectTag = (tag) => { setActiveTag(tag); setLoading(true) }
 
   useEffect(() => {
     const handleEsc = (e) => e.key === 'Escape' && setSelectedImage(null)
@@ -39,7 +40,7 @@ function Home() {
       </header>
 
       <div className="mb-8">
-        <TagFilter tags={tags} activeTag={activeTag} onSelect={setActiveTag} />
+        <TagFilter tags={tags} activeTag={activeTag} onSelect={selectTag} />
       </div>
 
       <div key={activeTag || 'all'} className="animate-fadein">
