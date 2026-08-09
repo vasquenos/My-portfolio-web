@@ -38,6 +38,9 @@ function Home() {
   const activeMain = tags.find(t => t.name === activeTag) || null
   const subs = activeMain?.children || []
 
+  const parentOf = {}
+  tags.forEach(t => t.children.forEach(c => { parentOf[c.name] = t.name }))
+
   return (
     <div className="max-w-6xl mx-auto px-6 py-12">
       <header className="mb-10">
@@ -84,7 +87,7 @@ function Home() {
           {loading ? (
             <div className="text-center py-24 text-phosphor/40">Yükleniyor...</div>
           ) : (
-            <ImageGrid images={images} onImageClick={setSelectedImage} />
+            <ImageGrid images={images} onImageClick={setSelectedImage} tagParents={parentOf} />
           )}
         </div>
       </div>

@@ -1,4 +1,4 @@
-function ImageGrid({ images, onImageClick }) {
+function ImageGrid({ images, onImageClick, tagParents = {} }) {
   if (images.length === 0) {
     return (
       <div className="text-center py-24 text-phosphor/40">
@@ -26,7 +26,7 @@ function ImageGrid({ images, onImageClick }) {
             <div className="flex gap-1.5 mt-1 flex-wrap">
               {img.tags.map((t) => (
                 <span key={t} className="text-xs px-2 py-0.5 rounded-full bg-phosphor/10 text-phosphor/80">
-                  {t}
+                  {tagParents[t] ? `${tagParents[t]} > ${t}` : t}
                 </span>
               ))}
             </div>

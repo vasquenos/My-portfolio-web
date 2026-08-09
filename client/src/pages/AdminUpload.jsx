@@ -25,6 +25,8 @@ function AdminUpload() {
   const [tagDragIndex, setTagDragIndex] = useState(null)
   const [childDragIndex, setChildDragIndex] = useState(null)
   const [childDragParent, setChildDragParent] = useState(null)
+  const [addChildFor, setAddChildFor] = useState(null)
+  const [addChildValue, setAddChildValue] = useState('')
 
   const [filterTag, setFilterTag] = useState('')
   const [filterImages, setFilterImages] = useState([])
@@ -68,6 +70,10 @@ function AdminUpload() {
   }
 
   const allTagNames = existingTags.flatMap(t => [t.name, ...t.children.map(c => c.name)])
+
+  const parentOf = {}
+  existingTags.forEach(t => t.children.forEach(c => { parentOf[c.name] = t.name }))
+  const formatTag = (name) => parentOf[name] ? `${parentOf[name]} > ${name}` : name
 
   const createNewTag = async () => {
     const clean = newTag.trim()
@@ -183,6 +189,19 @@ function AdminUpload() {
   }
 
   const startRenameTag = (tag) => { setRenamingTag(tag); setRenameValue(tag) }
+
+  const saveChildTag = async (parent) => {
+    const clean = addChildValue.trim()
+    if (!clean) return
+    const res = await fetch(`${API_URL}/api/tags`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: clean, parent })
+    })
+    const data = await res.json()
+    if (res.ok) { await loadTags(); setAddChildFor(null); setAddChildValue('') }
+    else { alert(data.error || 'Alt etiket eklenemedi') }
+  }
 
   const saveRenameTag = async (oldName) => {
     const clean = renameValue.trim()
@@ -338,7 +357,7 @@ function AdminUpload() {
       {/* Etiket yönetimi + sıralama */}
       <div className="pt-10 border-t border-graphite-2">
         <h2 className="text-xl font-bold mb-2">Etiketleri Yönet</h2>
-        <p className="text-xs text-phosphor/40 mb-4">Sürükleyerek ana sayfadaki sırayı değiştir.</p>
+        <p className="text-xs text-phosphor/40 mb-4">Sürükleyerek sırayı değiştir. Ana etiketlerin yanındaki <span className="text-phosphor">+</span> ile alt etiket ekle.</p>
         <div className="flex flex-col gap-3">
           {existingTags.map((tag, index) => (
             <div key={tag.id} className="space-y-2">
@@ -355,10 +374,21 @@ function AdminUpload() {
                   <>
                     <span>{tag.name}</span>
                     <button onClick={() => startRenameTag(tag.name)} className="text-phosphor/50 hover:text-phosphor text-xs">✎</button>
+                    <button onClick={() => { setAddChildFor(tag.name); setAddChildValue('') }} className="text-phosphor/50 hover:text-phosphor text-xs font-bold" title="Alt etiket ekle">+</button>
                     <button onClick={() => deleteGlobalTag(tag.name)} className="text-red-400 hover:text-red-300 text-xs font-bold">✕</button>
                   </>
                 )}
               </div>
+              {addChildFor === tag.name && (
+                <div className="pl-6 flex items-center gap-2">
+                  <input value={addChildValue} onChange={(e) => setAddChildValue(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && saveChildTag(tag.name)}
+                    placeholder={`"${tag.name}" alt etiketi`} autoFocus
+                    className="bg-ink border border-graphite-2 rounded px-3 py-1 text-xs w-48 outline-none focus:border-phosphor/50" />
+                  <button onClick={() => saveChildTag(tag.name)} className="text-phosphor text-xs">✓</button>
+                  <button onClick={() => setAddChildFor(null)} className="text-phosphor/50 text-xs">✕</button>
+                </div>
+              )}
               {tag.children.length > 0 && (
                 <div className="pl-6 flex flex-wrap gap-2">
                   {tag.children.map((child, childIndex) => (
@@ -428,12 +458,24 @@ function AdminUpload() {
                       className="w-full text-xs bg-ink border border-graphite-2 rounded px-2 py-1" />
                     <textarea value={editDescription} onChange={(e) => setEditDescription(e.target.value)} placeholder="Açıklama" rows={2}
                       className="w-full text-xs bg-ink border border-graphite-2 rounded px-2 py-1 resize-none" />
-                    <div className="flex flex-wrap gap-1">
-                      {allTagNames.map(tag => (
-                        <button key={tag} type="button" onClick={() => toggleEditTag(tag)}
-                          className={`text-[10px] px-1.5 py-0.5 rounded-full border ${editTags.includes(tag) ? 'bg-phosphor text-ink border-phosphor' : 'bg-ink border-graphite-2 text-phosphor/60'}`}>
-                          {tag}
-                        </button>
+                    <div className="flex flex-col gap-1 max-h-40 overflow-y-auto pr-1">
+                      {existingTags.map(tag => (
+                        <div key={tag.id} className="space-y-1">
+                          <button type="button" onClick={() => toggleEditTag(tag.name)}
+                            className={`text-[10px] px-1.5 py-0.5 rounded-full border ${editTags.includes(tag.name) ? 'bg-phosphor text-ink border-phosphor' : 'bg-ink border-graphite-2 text-phosphor/60'}`}>
+                            {editTags.includes(tag.name) ? '✓ ' : ''}{tag.name}
+                          </button>
+                          {tag.children.length > 0 && (
+                            <div className="flex flex-wrap gap-1 pl-3">
+                              {tag.children.map(child => (
+                                <button key={child.id} type="button" onClick={() => toggleEditTag(child.name)}
+                                  className={`text-[10px] px-1.5 py-0.5 rounded-full border ${editTags.includes(child.name) ? 'bg-phosphor text-ink border-phosphor' : 'bg-ink border-graphite-2 text-phosphor/50'}`}>
+                                  {editTags.includes(child.name) ? '✓ ' : ''}{child.name}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       ))}
                     </div>
                     <div className="flex gap-1">
@@ -445,7 +487,7 @@ function AdminUpload() {
                   <>
                     <p className="text-xs truncate text-phosphor/70">{img.title || 'Başlıksız'}</p>
                     <div className="flex flex-wrap gap-1 mt-1">
-                      {img.tags.map(t => <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-phosphor/10 text-phosphor/60">{t}</span>)}
+                      {img.tags.map(t => <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-phosphor/10 text-phosphor/60">{formatTag(t)}</span>)}
                     </div>
                   </>
                 )}
