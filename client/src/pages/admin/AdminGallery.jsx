@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
 
-function AdminUpload() {
+function AdminGallery({ token }) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [file, setFile] = useState(null)
@@ -34,17 +33,13 @@ function AdminUpload() {
 
   const [globalDragIndex, setGlobalDragIndex] = useState(null)
 
-  const navigate = useNavigate()
-  const token = localStorage.getItem('admin_token')
-
   const loadTags = useCallback(() => fetch(`${API_URL}/api/tags`).then(r => r.json()).then(setExistingTags), [])
   const loadImages = useCallback(() => fetch(`${API_URL}/api/images`).then(r => r.json()).then(setImages), [])
 
   useEffect(() => {
-    if (!token) { navigate('/admin'); return }
     loadTags()
     loadImages()
-  }, [token, navigate, loadTags, loadImages])
+  }, [loadTags, loadImages])
 
   useEffect(() => {
     if (!filterTag) return
@@ -103,7 +98,7 @@ function AdminUpload() {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` }
       })
-      if (signRes.status === 401) { navigate('/admin'); return }
+      if (signRes.status === 401) { window.location.href = '/admin'; return }
       const sign = await signRes.json()
       if (!signRes.ok) { setMessage(sign.error || 'Yükleme imzası alınamadı'); return }
 
@@ -134,7 +129,7 @@ function AdminUpload() {
           public_id: cloudData.public_id
         })
       })
-      if (res.status === 401) { navigate('/admin'); return }
+      if (res.status === 401) { window.location.href = '/admin'; return }
       const data = await res.json()
       if (res.ok) {
         setMessage('Yüklendi ✔')
@@ -151,7 +146,7 @@ function AdminUpload() {
   const handleDelete = async (id) => {
     if (!confirm('Bu görseli silmek istediğine emin misin?')) return
     const res = await fetch(`${API_URL}/api/images/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } })
-    if (res.status === 401) { navigate('/admin'); return }
+    if (res.status === 401) { window.location.href = '/admin'; return }
     if (res.ok) { setImages(prev => prev.filter(img => img.id !== id)); loadTags() }
   }
 
@@ -215,7 +210,6 @@ function AdminUpload() {
     else { alert('Bu isimde bir etiket zaten var.') }
   }
 
-  // Etiket sırası sürükle-bırak (ana etiketler)
   const handleTagDrop = async (index) => {
     if (tagDragIndex === null || tagDragIndex === index) return
     const reordered = [...existingTags]
@@ -230,7 +224,6 @@ function AdminUpload() {
     })
   }
 
-  // Alt etiket sırası sürükle-bırak
   const handleChildDrop = async (parentName, index) => {
     if (childDragParent !== parentName || childDragIndex === null || childDragIndex === index) return
     const parent = existingTags.find(t => t.name === parentName)
@@ -248,7 +241,6 @@ function AdminUpload() {
     })
   }
 
-  // Genel görsel sırası (Yüklenenler listesi)
   const handleGlobalDrop = async (index) => {
     if (globalDragIndex === null || globalDragIndex === index) return
     const reordered = [...images]
@@ -263,7 +255,6 @@ function AdminUpload() {
     })
   }
 
-  // Etiket içi görsel sırası
   const handleFilterDrop = async (index) => {
     if (filterDragIndex === null || filterDragIndex === index) return
     const reordered = [...filterImages]
@@ -279,9 +270,9 @@ function AdminUpload() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-6 py-12 space-y-16">
+    <div className="max-w-3xl space-y-16">
       <div>
-        <h1 className="text-2xl font-bold mb-8">Yeni Görsel Yükle</h1>
+        <h2 className="text-xl font-bold mb-8">Yeni Görsel Yükle</h2>
         <form onSubmit={handleSubmit} className="space-y-8 max-w-xl">
           <div>
             <label className="block text-sm text-phosphor/60 mb-2">Başlık</label>
@@ -506,4 +497,4 @@ function AdminUpload() {
   )
 }
 
-export default AdminUpload
+export default AdminGallery

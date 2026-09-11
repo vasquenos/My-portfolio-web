@@ -3,8 +3,11 @@ import Header from './components/Header'
 import Footer from './components/Footer'
 import Home from './pages/Home'
 import Experience from './pages/Experience'
+import Projects from './pages/Projects'
+import Events from './pages/Events'
+import About from './pages/About'
 import AdminLogin from './pages/AdminLogin'
-import AdminUpload from './pages/AdminUpload'
+import AdminPanel from './pages/admin/AdminPanel'
 
 function App() {
   return (
@@ -14,8 +17,11 @@ function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/deneyim" element={<Experience />} />
+          <Route path="/projeler" element={<Projects />} />
+          <Route path="/etkinlikler" element={<Events />} />
+          <Route path="/hakkinda" element={<About />} />
           <Route path="/admin" element={<AdminLogin />} />
-          <Route path="/admin/upload" element={<AdminUpload />} />
+          <Route path="/admin/upload" element={<AdminPanel />} />
         </Routes>
       </main>
       <Footer />

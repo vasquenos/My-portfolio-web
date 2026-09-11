@@ -304,6 +304,201 @@ app.delete('/api/images/:id', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ─── Profile ────────────────────────────────────────────────────────
+app.get('/api/profile', async (req, res) => {
+  const result = await db.execute('SELECT * FROM profile WHERE id = 1');
+  if (result.rows.length === 0) return res.json({ name: '', title: '', bio: '', about: '', socials: {} });
+  const row = result.rows[0];
+  res.json({ ...row, socials: JSON.parse(row.socials || '{}') });
+});
+
+app.patch('/api/profile', requireAuth, async (req, res) => {
+  const { name, title, bio, about, socials } = req.body;
+  const socialsJson = JSON.stringify(socials || {});
+  const existing = await db.execute('SELECT id FROM profile WHERE id = 1');
+  if (existing.rows.length === 0) {
+    await db.execute({
+      sql: 'INSERT INTO profile (id, name, title, bio, about, socials) VALUES (1, ?, ?, ?, ?, ?)',
+      args: [(name || '').slice(0, 100), (title || '').slice(0, 200), (bio || '').slice(0, 500), (about || '').slice(0, 5000), socialsJson]
+    });
+  } else {
+    await db.execute({
+      sql: 'UPDATE profile SET name = ?, title = ?, bio = ?, about = ?, socials = ?, updated_at = CURRENT_TIMESTAMP WHERE id = 1',
+      args: [(name || '').slice(0, 100), (title || '').slice(0, 200), (bio || '').slice(0, 500), (about || '').slice(0, 5000), socialsJson]
+    });
+  }
+  res.json({ ok: true });
+});
+
+// ─── Experience ─────────────────────────────────────────────────────
+app.get('/api/experience', async (req, res) => {
+  const result = await db.execute('SELECT * FROM experience ORDER BY order_index ASC');
+  res.json(result.rows);
+});
+
+app.post('/api/experience', requireAuth, async (req, res) => {
+  const { company, role, start_date, end_date, description } = req.body;
+  if (!company && !role) return res.status(400).json({ error: 'Şirket veya pozisyon gerekli' });
+  const maxRes = await db.execute('SELECT MAX(order_index) as m FROM experience');
+  const nextOrder = (maxRes.rows[0].m || 0) + 1;
+  const insertRes = await db.execute({
+    sql: 'INSERT INTO experience (company, role, start_date, end_date, description, order_index) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [(company || '').slice(0, 200), (role || '').slice(0, 200), (start_date || '').slice(0, 20), (end_date || '').slice(0, 20), (description || '').slice(0, 2000), nextOrder]
+  });
+  res.json({ id: Number(insertRes.lastInsertRowid) });
+});
+
+app.patch('/api/experience/:id', requireAuth, async (req, res) => {
+  const { company, role, start_date, end_date, description, order_index } = req.body;
+  const fields = [];
+  const args = [];
+  if (company !== undefined) { fields.push('company = ?'); args.push(company.slice(0, 200)); }
+  if (role !== undefined) { fields.push('role = ?'); args.push(role.slice(0, 200)); }
+  if (start_date !== undefined) { fields.push('start_date = ?'); args.push(start_date.slice(0, 20)); }
+  if (end_date !== undefined) { fields.push('end_date = ?'); args.push(end_date.slice(0, 20)); }
+  if (description !== undefined) { fields.push('description = ?'); args.push(description.slice(0, 2000)); }
+  if (order_index !== undefined) { fields.push('order_index = ?'); args.push(order_index); }
+  if (fields.length === 0) return res.json({ ok: true });
+  args.push(req.params.id);
+  await db.execute({ sql: `UPDATE experience SET ${fields.join(', ')} WHERE id = ?`, args });
+  res.json({ ok: true });
+});
+
+app.delete('/api/experience/:id', requireAuth, async (req, res) => {
+  await db.execute({ sql: 'DELETE FROM experience WHERE id = ?', args: [req.params.id] });
+  res.json({ ok: true });
+});
+
+app.patch('/api/experience/reorder', requireAuth, async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'Geçersiz veri' });
+  for (let i = 0; i < ids.length; i++) {
+    await db.execute({ sql: 'UPDATE experience SET order_index = ? WHERE id = ?', args: [i, ids[i]] });
+  }
+  res.json({ ok: true });
+});
+
+// ─── Projects ───────────────────────────────────────────────────────
+app.get('/api/projects', async (req, res) => {
+  const result = await db.execute('SELECT * FROM projects ORDER BY order_index ASC');
+  res.json(result.rows.map(r => ({ ...r, tags: JSON.parse(r.tags || '[]') })));
+});
+
+app.post('/api/projects', requireAuth, async (req, res) => {
+  const { title, description, link, image_url, tags } = req.body;
+  if (!title) return res.status(400).json({ error: 'Başlık gerekli' });
+  const maxRes = await db.execute('SELECT MAX(order_index) as m FROM projects');
+  const nextOrder = (maxRes.rows[0].m || 0) + 1;
+  const insertRes = await db.execute({
+    sql: 'INSERT INTO projects (title, description, link, image_url, tags, order_index) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [(title || '').slice(0, 200), (description || '').slice(0, 2000), (link || '').slice(0, 500), (image_url || '').slice(0, 500), JSON.stringify(tags || []), nextOrder]
+  });
+  res.json({ id: Number(insertRes.lastInsertRowid) });
+});
+
+app.patch('/api/projects/:id', requireAuth, async (req, res) => {
+  const { title, description, link, image_url, tags, order_index } = req.body;
+  const fields = [];
+  const args = [];
+  if (title !== undefined) { fields.push('title = ?'); args.push(title.slice(0, 200)); }
+  if (description !== undefined) { fields.push('description = ?'); args.push(description.slice(0, 2000)); }
+  if (link !== undefined) { fields.push('link = ?'); args.push(link.slice(0, 500)); }
+  if (image_url !== undefined) { fields.push('image_url = ?'); args.push(image_url.slice(0, 500)); }
+  if (tags !== undefined) { fields.push('tags = ?'); args.push(JSON.stringify(tags)); }
+  if (order_index !== undefined) { fields.push('order_index = ?'); args.push(order_index); }
+  if (fields.length === 0) return res.json({ ok: true });
+  args.push(req.params.id);
+  await db.execute({ sql: `UPDATE projects SET ${fields.join(', ')} WHERE id = ?`, args });
+  res.json({ ok: true });
+});
+
+app.delete('/api/projects/:id', requireAuth, async (req, res) => {
+  await db.execute({ sql: 'DELETE FROM projects WHERE id = ?', args: [req.params.id] });
+  res.json({ ok: true });
+});
+
+app.patch('/api/projects/reorder', requireAuth, async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'Geçersiz veri' });
+  for (let i = 0; i < ids.length; i++) {
+    await db.execute({ sql: 'UPDATE projects SET order_index = ? WHERE id = ?', args: [i, ids[i]] });
+  }
+  res.json({ ok: true });
+});
+
+// ─── Events ─────────────────────────────────────────────────────────
+app.get('/api/events', async (req, res) => {
+  const result = await db.execute('SELECT * FROM events ORDER BY order_index ASC');
+  res.json(result.rows);
+});
+
+app.post('/api/events', requireAuth, async (req, res) => {
+  const { title, date, location, description, link } = req.body;
+  if (!title) return res.status(400).json({ error: 'Başlık gerekli' });
+  const maxRes = await db.execute('SELECT MAX(order_index) as m FROM events');
+  const nextOrder = (maxRes.rows[0].m || 0) + 1;
+  const insertRes = await db.execute({
+    sql: 'INSERT INTO events (title, date, location, description, link, order_index) VALUES (?, ?, ?, ?, ?, ?)',
+    args: [(title || '').slice(0, 200), (date || '').slice(0, 30), (location || '').slice(0, 200), (description || '').slice(0, 2000), (link || '').slice(0, 500), nextOrder]
+  });
+  res.json({ id: Number(insertRes.lastInsertRowid) });
+});
+
+app.patch('/api/events/:id', requireAuth, async (req, res) => {
+  const { title, date, location, description, link, order_index } = req.body;
+  const fields = [];
+  const args = [];
+  if (title !== undefined) { fields.push('title = ?'); args.push(title.slice(0, 200)); }
+  if (date !== undefined) { fields.push('date = ?'); args.push(date.slice(0, 30)); }
+  if (location !== undefined) { fields.push('location = ?'); args.push(location.slice(0, 200)); }
+  if (description !== undefined) { fields.push('description = ?'); args.push(description.slice(0, 2000)); }
+  if (link !== undefined) { fields.push('link = ?'); args.push(link.slice(0, 500)); }
+  if (order_index !== undefined) { fields.push('order_index = ?'); args.push(order_index); }
+  if (fields.length === 0) return res.json({ ok: true });
+  args.push(req.params.id);
+  await db.execute({ sql: `UPDATE events SET ${fields.join(', ')} WHERE id = ?`, args });
+  res.json({ ok: true });
+});
+
+app.delete('/api/events/:id', requireAuth, async (req, res) => {
+  await db.execute({ sql: 'DELETE FROM events WHERE id = ?', args: [req.params.id] });
+  res.json({ ok: true });
+});
+
+app.patch('/api/events/reorder', requireAuth, async (req, res) => {
+  const { ids } = req.body;
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'Geçersiz veri' });
+  for (let i = 0; i < ids.length; i++) {
+    await db.execute({ sql: 'UPDATE events SET order_index = ? WHERE id = ?', args: [i, ids[i]] });
+  }
+  res.json({ ok: true });
+});
+
+// ─── Featured Images ────────────────────────────────────────────────
+app.get('/api/featured', async (req, res) => {
+  const result = await db.execute(`
+    SELECT featured_images.id as fid, featured_images.order_index, images.*
+    FROM featured_images
+    JOIN images ON images.id = featured_images.image_id
+    ORDER BY featured_images.order_index ASC
+  `);
+  const withTags = await attachTags(result.rows.map(r => ({ ...r, id: r.id || r.fid })));
+  res.json(withTags);
+});
+
+app.patch('/api/featured', requireAuth, async (req, res) => {
+  const { image_ids } = req.body;
+  if (!Array.isArray(image_ids)) return res.status(400).json({ error: 'Geçersiz veri' });
+  await db.execute('DELETE FROM featured_images');
+  for (let i = 0; i < image_ids.length; i++) {
+    await db.execute({
+      sql: 'INSERT INTO featured_images (image_id, order_index) VALUES (?, ?)',
+      args: [image_ids[i], i]
+    });
+  }
+  res.json({ ok: true });
+});
+
 app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'Sunucu hatası' });
