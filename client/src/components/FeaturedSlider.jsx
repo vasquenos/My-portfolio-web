@@ -19,7 +19,7 @@ function FeaturedSlider({ images }) {
 
   return (
     <div
-      className="relative w-full aspect-[16/8] rounded-2xl overflow-hidden border border-graphite-2 bg-graphite group"
+      className="relative w-full max-w-lg mx-auto aspect-[4/5] rounded-2xl overflow-hidden border border-graphite-2 bg-graphite group"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
     >
