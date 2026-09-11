@@ -433,19 +433,19 @@ app.get('/api/events', async (req, res) => {
 });
 
 app.post('/api/events', requireAuth, async (req, res) => {
-  const { title, date, location, description, link } = req.body;
+  const { title, date, location, description, link, image_url } = req.body;
   if (!title) return res.status(400).json({ error: 'Başlık gerekli' });
   const maxRes = await db.execute('SELECT MAX(order_index) as m FROM events');
   const nextOrder = (maxRes.rows[0].m || 0) + 1;
   const insertRes = await db.execute({
-    sql: 'INSERT INTO events (title, date, location, description, link, order_index) VALUES (?, ?, ?, ?, ?, ?)',
-    args: [(title || '').slice(0, 200), (date || '').slice(0, 30), (location || '').slice(0, 200), (description || '').slice(0, 2000), (link || '').slice(0, 500), nextOrder]
+    sql: 'INSERT INTO events (title, date, location, description, link, image_url, order_index) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    args: [(title || '').slice(0, 200), (date || '').slice(0, 30), (location || '').slice(0, 200), (description || '').slice(0, 2000), (link || '').slice(0, 500), (image_url || '').slice(0, 500), nextOrder]
   });
   res.json({ id: Number(insertRes.lastInsertRowid) });
 });
 
 app.patch('/api/events/:id', requireAuth, async (req, res) => {
-  const { title, date, location, description, link, order_index } = req.body;
+  const { title, date, location, description, link, image_url, order_index } = req.body;
   const fields = [];
   const args = [];
   if (title !== undefined) { fields.push('title = ?'); args.push(title.slice(0, 200)); }
@@ -453,6 +453,7 @@ app.patch('/api/events/:id', requireAuth, async (req, res) => {
   if (location !== undefined) { fields.push('location = ?'); args.push(location.slice(0, 200)); }
   if (description !== undefined) { fields.push('description = ?'); args.push(description.slice(0, 2000)); }
   if (link !== undefined) { fields.push('link = ?'); args.push(link.slice(0, 500)); }
+  if (image_url !== undefined) { fields.push('image_url = ?'); args.push(image_url.slice(0, 500)); }
   if (order_index !== undefined) { fields.push('order_index = ?'); args.push(order_index); }
   if (fields.length === 0) return res.json({ ok: true });
   args.push(req.params.id);

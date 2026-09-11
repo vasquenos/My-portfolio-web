@@ -28,6 +28,18 @@ function Events() {
           {events.map(event => (
             <div key={event.id} className="relative">
               <span className="absolute -left-[41px] top-1 w-3 h-3 rounded-full bg-phosphor shadow-phosphor" />
+              {event.image_url ? (
+                <img
+                  src={event.image_url}
+                  alt={event.title}
+                  className="w-full max-h-72 object-cover rounded-xl border border-graphite-2 mb-4"
+                  loading="lazy"
+                />
+              ) : (
+                <div className="w-full aspect-[16/7] rounded-xl border border-graphite-2 bg-graphite-2 mb-4 flex items-center justify-center text-phosphor/20 text-4xl font-semibold">
+                  {event.title.charAt(0).toUpperCase()}
+                </div>
+              )}
               <div className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <h2 className="text-lg font-semibold">{event.title}</h2>
                 {event.date && <span className="text-sm text-phosphor/40">{event.date}</span>}

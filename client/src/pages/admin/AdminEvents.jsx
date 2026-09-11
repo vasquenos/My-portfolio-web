@@ -5,13 +5,13 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000'
 function AdminEvents({ token }) {
   const [items, setItems] = useState([])
   const [editingId, setEditingId] = useState(null)
-  const [form, setForm] = useState({ title: '', date: '', location: '', description: '', link: '' })
+  const [form, setForm] = useState({ title: '', date: '', location: '', description: '', link: '', image_url: '' })
   const [message, setMessage] = useState('')
 
   const load = () => fetch(`${API_URL}/api/events`).then(r => r.json()).then(setItems)
   useEffect(() => { load() }, [])
 
-  const resetForm = () => setForm({ title: '', date: '', location: '', description: '', link: '' })
+  const resetForm = () => setForm({ title: '', date: '', location: '', description: '', link: '', image_url: '' })
 
   const handleAdd = async () => {
     if (!form.title) return
@@ -44,7 +44,7 @@ function AdminEvents({ token }) {
 
   const startEdit = (item) => {
     setEditingId(item.id)
-    setForm({ title: item.title, date: item.date || '', location: item.location || '', description: item.description || '', link: item.link || '' })
+    setForm({ title: item.title, date: item.date || '', location: item.location || '', description: item.description || '', link: item.link || '', image_url: item.image_url || '' })
   }
 
   const moveItem = async (index, dir) => {
@@ -90,6 +90,15 @@ function AdminEvents({ token }) {
             <textarea value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} rows={3}
               className="w-full bg-ink border border-graphite-2 rounded-lg px-3 py-2 text-sm outline-none focus:border-phosphor/50 resize-none" />
           </div>
+          <div>
+            <label className="block text-xs text-phosphor/50 mb-1">Görsel URL</label>
+            <input value={form.image_url} onChange={e => setForm(f => ({ ...f, image_url: e.target.value }))}
+              placeholder="https://..." className="w-full bg-ink border border-graphite-2 rounded-lg px-3 py-2 text-sm outline-none focus:border-phosphor/50" />
+            {form.image_url && (
+              <img src={form.image_url} alt="önizleme" onError={e => { e.target.style.display = 'none' }}
+                onLoad={e => { e.target.style.display = '' }} className="mt-2 h-28 w-auto rounded-lg border border-graphite-2 object-cover" />
+            )}
+          </div>
           <div className="col-span-2">
             <label className="block text-xs text-phosphor/50 mb-1">Etkinlik Linki</label>
             <input value={form.link} onChange={e => setForm(f => ({ ...f, link: e.target.value }))}
@@ -110,7 +119,10 @@ function AdminEvents({ token }) {
 
       <div className="space-y-3">
         {items.map((item, i) => (
-          <div key={item.id} className="border border-graphite-2 rounded-xl p-4 flex items-start justify-between gap-4">
+          <div key={item.id} className="border border-graphite-2 rounded-xl p-4 flex items-start gap-4">
+            {item.image_url && (
+              <img src={item.image_url} alt={item.title} className="w-20 h-14 object-cover rounded-lg shrink-0" />
+            )}
             <div className="flex-1 min-w-0">
               <p className="font-semibold text-sm">{item.title}</p>
               <div className="flex gap-3 mt-1 text-xs text-phosphor/40">
